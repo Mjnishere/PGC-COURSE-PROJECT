@@ -1,4 +1,6 @@
 #include <cuda_runtime.h>
+#include <cublas_v2.h>
+#include <sstream>
 #include <thrust/device_ptr.h>
 #include <thrust/execution_policy.h>
 #include <thrust/functional.h>
@@ -7,15 +9,28 @@
 
 #include "gpu_pipeline.h"
 
-#define CK(call)                                                                              \
-    do {                                                                                      \
-        cudaError_t e_ = (call);                                                              \
-        if (e_ != cudaSuccess) {                                                              \
-            fprintf(stderr, "CUDA error %s at %s:%d\n", cudaGetErrorString(e_), __FILE__, __LINE__); \
-            exit(1);                                                                          \
-        }                                                                                     \
-    } while (0)
-
+static void cuda_check(cudaError_t e,const char* call){
+    if(e!=cudaSuccess)throw std::runtime_error(std::string(call)+": "+cudaGetErrorString(e));
+}
+#define CK(call) cuda_check((call),#call)
+static void blas_check(cublasStatus_t e,const char* call){
+    if(e!=CUBLAS_STATUS_SUCCESS)throw std::runtime_error(std::string(call)+" failed: "+std::to_string(int(e)));
+}
+#define BLAS(call) blas_check((call),#call)
+template<class T> struct Buffer{
+    T* p=nullptr;
+    explicit Buffer(size_t n=0){if(n)CK(cudaMalloc(reinterpret_cast<void**>(&p),n*sizeof(T)));}
+    ~Buffer(){if(p)cudaFree(p);}
+    Buffer(const Buffer&)=delete;Buffer&operator=(const Buffer&)=delete;
+};
+struct Event{
+    cudaEvent_t p=nullptr;Event(){CK(cudaEventCreate(&p));}~Event(){if(p)cudaEventDestroy(p);}
+};
+struct BlasHandle{
+    cublasHandle_t p=nullptr;
+    void init(){if(!p){BLAS(cublasCreate(&p));BLAS(cublasSetMathMode(p,CUBLAS_PEDANTIC_MATH));}}
+    ~BlasHandle(){if(p)cublasDestroy(p);}
+};
 static const int TILE = 32;
 static const int TPB = 256;   // threads per block for top-k kernels
 static const int KMAX = 32;
@@ -73,173 +88,136 @@ __global__ void score_tiled(const float* __restrict__ Qm, const float* __restric
 // Segment s -> query q = s / B, slice b = s % B. Slice covers [b*seg_len, +seg_len) of the row
 // (clipped to row_len). If ids == nullptr the candidate id is its position in the row.
 // ---------------------------------------------------------------------------
-__global__ void topk_block(const float* __restrict__ vals, const int* __restrict__ ids, size_t row_stride,
-                           int row_len, int B, int seg_len, int K, float* __restrict__ out_v,
-                           int* __restrict__ out_i) {
-    int s = blockIdx.x;
-    int q = s / B, b = s % B;
-    int start = b * seg_len;
-    int len = min(seg_len, row_len - start);
-    const float* v = vals + (size_t)q * row_stride + start;
-    const int* id = ids ? ids + (size_t)q * row_stride + start : nullptr;
-
-    float lv[KMAX];
-    int li[KMAX];
-    for (int j = 0; j < K; j++) { lv[j] = -INFINITY; li[j] = -1; }
-
-    for (int i = threadIdx.x; i < len; i += blockDim.x) {
-        float x = v[i];
-        if (x > lv[K - 1]) {  // insertion into sorted (descending) list
-            int gi = id ? id[i] : (start + i);
-            int j = K - 1;
-            while (j > 0 && lv[j - 1] < x) { lv[j] = lv[j - 1]; li[j] = li[j - 1]; j--; }
-            lv[j] = x;
-            li[j] = gi;
+__device__ __forceinline__ bool better_gpu(float x,int i,float y,int j){
+    return i>=0 && (j<0 || x>y || (x==y&&i<j));
+}
+__global__ void topk_block(const float* __restrict__ vals,const int* __restrict__ ids,size_t row_stride,
+                           int row_len,int B,int seg_len,int K,float* __restrict__ out_v,int* __restrict__ out_i){
+    int seg=blockIdx.x,q=seg/B,b=seg%B;
+    long long offset=(long long)b*seg_len;
+    int start=offset>row_len?row_len:int(offset);
+    int len=min(seg_len,row_len-start);
+    const float* v=vals+(size_t)q*row_stride+start;
+    const int* id=ids?ids+(size_t)q*row_stride+start:nullptr;
+    float lv[KMAX];int li[KMAX];
+    for(int j=0;j<K;++j){lv[j]=-INFINITY;li[j]=-1;}
+    for(int i=threadIdx.x;i<len;i+=blockDim.x){
+        float x=v[i];int gi=id?id[i]:start+i;
+        if(better_gpu(x,gi,lv[K-1],li[K-1])){
+            int j=K-1;while(j>0&&better_gpu(x,gi,lv[j-1],li[j-1])){lv[j]=lv[j-1];li[j]=li[j-1];--j;}
+            lv[j]=x;li[j]=gi;
         }
     }
-
-    __shared__ float sv[TPB];
-    __shared__ int st[TPB];
-    int t = threadIdx.x;
-    int head = 0;
-    for (int r = 0; r < K; r++) {
-        sv[t] = (head < K) ? lv[head] : -INFINITY;
-        st[t] = t;
+    __shared__ float sv[TPB];__shared__ int si[TPB],st[TPB];
+    int t=threadIdx.x,head=0;
+    for(int r=0;r<K;++r){
+        sv[t]=head<K?lv[head]:-INFINITY;si[t]=head<K?li[head]:-1;st[t]=t;
         __syncthreads();
-        for (int off = TPB / 2; off > 0; off >>= 1) {
-            if (t < off && sv[t + off] > sv[t]) { sv[t] = sv[t + off]; st[t] = st[t + off]; }
+        for(int off=TPB/2;off>0;off>>=1){
+            if(t<off&&better_gpu(sv[t+off],si[t+off],sv[t],si[t])){
+                sv[t]=sv[t+off];si[t]=si[t+off];st[t]=st[t+off];
+            }
             __syncthreads();
         }
-        int w = st[0];
-        if (t == w) {  // winner writes its head and advances
-            out_v[(size_t)s * K + r] = lv[head];
-            out_i[(size_t)s * K + r] = li[head];
-            head++;
-        }
-        __syncthreads();  // everyone has read sv[0]/st[0] before the next round overwrites them
+        // Invalid sentinel heads must not be popped (e.g. a short segment).
+        if(t==0){out_v[(size_t)seg*K+r]=sv[0];out_i[(size_t)seg*K+r]=si[0];}
+        if(si[0]>=0&&t==st[0])++head;
+        __syncthreads();
     }
 }
 
 // ---------------------------------------------------------------------------
 // Host pipeline
 // ---------------------------------------------------------------------------
-template <typename F>
-static void timed(float& acc, F f) {
-    cudaEvent_t a, b;
-    CK(cudaEventCreate(&a));
-    CK(cudaEventCreate(&b));
-    CK(cudaEventRecord(a));
-    f();
-    CK(cudaEventRecord(b));
-    CK(cudaEventSynchronize(b));
-    float ms = 0;
-    CK(cudaEventElapsedTime(&ms, a, b));
-    acc += ms;
-    CK(cudaEventDestroy(a));
-    CK(cudaEventDestroy(b));
+template<class F> static void timed(float& acc,F f){
+    Event a,b;CK(cudaEventRecord(a.p));f();CK(cudaEventRecord(b.p));CK(cudaEventSynchronize(b.p));
+    float ms=0;CK(cudaEventElapsedTime(&ms,a.p,b.p));acc+=ms;
 }
-
-void gpu_print_device() {
-    cudaDeviceProp p;
-    CK(cudaGetDeviceProperties(&p, 0));
-    printf("GPU: %s, %d SMs, %.1f GB, cc %d.%d\n", p.name, p.multiProcessorCount, p.totalGlobalMem / 1e9,
-           p.major, p.minor);
+void gpu_print_device(){
+    int dev;CK(cudaGetDevice(&dev));cudaDeviceProp p;CK(cudaGetDeviceProperties(&p,dev));
+    printf("GPU: %s, %d SMs, %.1f GB, cc %d.%d\n",p.name,p.multiProcessorCount,p.totalGlobalMem/1e9,p.major,p.minor);
 }
-
-void gpu_search(const float* hostC, const float* hostQ, int Q, int N, int D, int K, int B, int qbatch,
-                TopkMode mode, Result& out, GpuTimings& t) {
-    t = GpuTimings();
-    int dev = 0;
-    CK(cudaGetDevice(&dev));
-    int sms = 0;
-    CK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev));
-
-    if (qbatch <= 0) qbatch = (int)std::max<long long>(1, std::min<long long>(Q, (1LL << 27) / N));
-    qbatch = std::min(qbatch, Q);
-    if (B <= 0) {
-        B = (8 * sms + qbatch - 1) / qbatch;                  // enough blocks to fill the GPU
-        B = std::min(B, std::max(1, N / (TPB * 4)));         // keep >= ~4 elements per thread
+struct GpuIndex::Impl{
+    int N,D,sms=0;Buffer<float> corpus;GpuTimings load;BlasHandle blas;
+    Impl(const float* host,int n,int d):N(n),D(d),corpus(elements(n,d)){
+        int dev;CK(cudaGetDevice(&dev));CK(cudaDeviceGetAttribute(&sms,cudaDevAttrMultiProcessorCount,dev));
+        timed(load.h2d,[&]{CK(cudaMemcpy(corpus.p,host,elements(N,D)*sizeof(float),cudaMemcpyHostToDevice));});
+        timed(load.preprocess,[&]{normalize_rows<<<N,128>>>(corpus.p,D);CK(cudaGetLastError());});
     }
-    B = std::max(B, 1);
-    int seg_len = (N + B - 1) / B;
-
-    float *dC, *dQ, *dS, *dV1 = nullptr, *dOutS;
-    int *dI1 = nullptr, *dOutI, *dIdx = nullptr;
-    CK(cudaMalloc(&dC, (size_t)N * D * sizeof(float)));
-    CK(cudaMalloc(&dQ, (size_t)Q * D * sizeof(float)));
-    CK(cudaMalloc(&dS, (size_t)qbatch * N * sizeof(float)));
-    CK(cudaMalloc(&dOutS, (size_t)Q * K * sizeof(float)));
-    CK(cudaMalloc(&dOutI, (size_t)Q * K * sizeof(int)));
-    if (mode == TOPK_CUSTOM) {
-        CK(cudaMalloc(&dV1, (size_t)qbatch * B * K * sizeof(float)));
-        CK(cudaMalloc(&dI1, (size_t)qbatch * B * K * sizeof(int)));
-    } else {
-        CK(cudaMalloc(&dIdx, (size_t)N * sizeof(int)));
-    }
-
-    // H2D
-    timed(t.h2d, [&] {
-        CK(cudaMemcpy(dC, hostC, (size_t)N * D * sizeof(float), cudaMemcpyHostToDevice));
-        CK(cudaMemcpy(dQ, hostQ, (size_t)Q * D * sizeof(float), cudaMemcpyHostToDevice));
-    });
-
-    // P1 preprocess
-    timed(t.preprocess, [&] {
-        normalize_rows<<<N, 128>>>(dC, D);
-        normalize_rows<<<Q, 128>>>(dQ, D);
-        CK(cudaGetLastError());
-    });
-
-    // P2 + P3 per query batch
-    for (int q0 = 0; q0 < Q; q0 += qbatch) {
-        int qb = std::min(qbatch, Q - q0);
-
-        timed(t.score, [&] {
-            dim3 block(TILE, TILE);
-            dim3 grid((N + TILE - 1) / TILE, (qb + TILE - 1) / TILE);
-            score_tiled<<<grid, block>>>(dQ + (size_t)q0 * D, dC, dS, qb, N, D);
-            CK(cudaGetLastError());
-        });
-
-        timed(t.topk, [&] {
-            if (mode == TOPK_CUSTOM) {
-                topk_block<<<qb * B, TPB>>>(dS, nullptr, (size_t)N, N, B, seg_len, K, dV1, dI1);
-                CK(cudaGetLastError());
-                int cand = B * K;
-                topk_block<<<qb, TPB>>>(dV1, dI1, (size_t)cand, cand, 1, cand, K,
-                                        dOutS + (size_t)q0 * K, dOutI + (size_t)q0 * K);
-                CK(cudaGetLastError());
-            } else {
-                for (int q = 0; q < qb; q++) {
-                    thrust::device_ptr<float> s(dS + (size_t)q * N);
-                    thrust::device_ptr<int> idx(dIdx);
-                    thrust::sequence(thrust::device, idx, idx + N);
-                    thrust::sort_by_key(thrust::device, s, s + N, idx, thrust::greater<float>());
-                    CK(cudaMemcpy(dOutS + (size_t)(q0 + q) * K, dS + (size_t)q * N, K * sizeof(float),
-                                  cudaMemcpyDeviceToDevice));
-                    CK(cudaMemcpy(dOutI + (size_t)(q0 + q) * K, dIdx, K * sizeof(int),
-                                  cudaMemcpyDeviceToDevice));
+};
+GpuIndex::GpuIndex(const float* hostC,int N,int D){
+    Timer w;w.start();p=std::make_unique<Impl>(hostC,N,D);p->load.total=w.ms();
+}
+GpuIndex::~GpuIndex()=default;
+const GpuTimings& GpuIndex::load_timing()const{return p->load;}
+void GpuIndex::search(const float* hostQ,int Q,int K,int B,int qbatch,TopkMode mode,Result& out,GpuTimings& t){
+    Timer wall;wall.start();t=GpuTimings();
+    int N=p->N,D=p->D;Config conf;conf.N=N;conf.D=D;conf.Q=Q;conf.K=K;conf.B=B;conf.qbatch=qbatch;validate(conf);
+    // Cap scores at 512 MiB, including explicit batch requests. Reject a single
+    // score row larger than the cap instead of silently breaching it.
+    constexpr long long cap=1LL<<27;
+    if(N>cap)throw std::invalid_argument("corpus too large for score-row memory cap");
+    int maxbatch=int(std::min<long long>(Q,cap/N));
+    qbatch=qbatch?std::min(qbatch,maxbatch):maxbatch;
+    if(!B)B=std::min((8*p->sms+qbatch-1)/qbatch,std::max(1,N/(TPB*4)));
+    B=std::max(1,B);
+    // Stage-one launches and stage-two candidate count are represented as int.
+    if((long long)qbatch*B>INT32_MAX||(long long)B*K>INT32_MAX)
+        throw std::invalid_argument("B too large");
+    // Grid y of score_tiled is hardware-limited; constrain batch for CUDA.
+    qbatch=std::min(qbatch,65535*TILE);
+    int seg_len=int(((long long)N+B-1)/B);
+    bool custom=mode!=TOPK_THRUST;
+    {
+        Buffer<float> dQ(elements(Q,D)),dS(elements(qbatch,N)),dOutS(elements(Q,K));
+        Buffer<int> dOutI(elements(Q,K)),dIdx(custom?0:N);
+        size_t candidates=custom?size_t(qbatch)*B*K:0;
+        Buffer<float> dV1(candidates);Buffer<int>dI1(candidates);
+        if(mode==TOPK_CUBLAS)p->blas.init();
+        timed(t.h2d,[&]{CK(cudaMemcpy(dQ.p,hostQ,elements(Q,D)*sizeof(float),cudaMemcpyHostToDevice));});
+        timed(t.preprocess,[&]{normalize_rows<<<Q,128>>>(dQ.p,D);CK(cudaGetLastError());});
+        for(int q0=0;q0<Q;){
+            int qb=std::min(qbatch,Q-q0);
+            timed(t.score,[&]{
+                if(mode==TOPK_CUBLAS){
+                    // Row-major scores [qb,N] are column-major [N,qb].
+                    float alpha=1,beta=0;
+                    BLAS(cublasSgemm(p->blas.p,CUBLAS_OP_T,CUBLAS_OP_N,N,qb,D,&alpha,
+                         p->corpus.p,D,dQ.p+(size_t)q0*D,D,&beta,dS.p,N));
+                }else{
+                    dim3 block(TILE,TILE),grid((N+TILE-1)/TILE,(qb+TILE-1)/TILE);
+                    score_tiled<<<grid,block>>>(dQ.p+(size_t)q0*D,p->corpus.p,dS.p,qb,N,D);CK(cudaGetLastError());
                 }
-            }
+            });
+            timed(t.topk,[&]{
+                if(custom){
+                    topk_block<<<qb*B,TPB>>>(dS.p,nullptr,N,N,B,seg_len,K,dV1.p,dI1.p);CK(cudaGetLastError());
+                    int cand=B*K;
+                    topk_block<<<qb,TPB>>>(dV1.p,dI1.p,cand,cand,1,cand,K,dOutS.p+(size_t)q0*K,dOutI.p+(size_t)q0*K);CK(cudaGetLastError());
+                }else{
+                    for(int q=0;q<qb;++q){
+                        thrust::device_ptr<float> s(dS.p+(size_t)q*N);thrust::device_ptr<int> idx(dIdx.p);
+                        thrust::sequence(thrust::device,idx,idx+N);
+                        // Stable sort preserves ascending original ID for exact ties.
+                        thrust::stable_sort_by_key(thrust::device,s,s+N,idx,thrust::greater<float>());
+                        CK(cudaMemcpy(dOutS.p+(size_t)(q0+q)*K,dS.p+(size_t)q*N,K*sizeof(float),cudaMemcpyDeviceToDevice));
+                        CK(cudaMemcpy(dOutI.p+(size_t)(q0+q)*K,dIdx.p,K*sizeof(int),cudaMemcpyDeviceToDevice));
+                    }
+                }
+            });
+            q0+=qb;
+        }
+        out.s.resize(elements(Q,K));out.id.resize(elements(Q,K));
+        timed(t.d2h,[&]{
+            CK(cudaMemcpy(out.s.data(),dOutS.p,elements(Q,K)*sizeof(float),cudaMemcpyDeviceToHost));
+            CK(cudaMemcpy(out.id.data(),dOutI.p,elements(Q,K)*sizeof(int),cudaMemcpyDeviceToHost));
         });
     }
-
-    // D2H
-    out.s.resize((size_t)Q * K);
-    out.id.resize((size_t)Q * K);
-    timed(t.d2h, [&] {
-        CK(cudaMemcpy(out.s.data(), dOutS, (size_t)Q * K * sizeof(float), cudaMemcpyDeviceToHost));
-        CK(cudaMemcpy(out.id.data(), dOutI, (size_t)Q * K * sizeof(int), cudaMemcpyDeviceToHost));
-    });
-
-    t.total = t.h2d + t.preprocess + t.score + t.topk + t.d2h;
-
-    CK(cudaFree(dC));
-    CK(cudaFree(dQ));
-    CK(cudaFree(dS));
-    CK(cudaFree(dOutS));
-    CK(cudaFree(dOutI));
-    if (dV1) CK(cudaFree(dV1));
-    if (dI1) CK(cudaFree(dI1));
-    if (dIdx) CK(cudaFree(dIdx));
+    t.total=wall.ms();
+}
+void gpu_search(const float* hostC,const float* hostQ,int Q,int N,int D,int K,int B,int qbatch,TopkMode mode,Result& out,GpuTimings& t){
+    Timer w;w.start();
+    {GpuIndex index(hostC,N,D);index.search(hostQ,Q,K,B,qbatch,mode,out,t);
+    t.h2d+=index.load_timing().h2d;t.preprocess+=index.load_timing().preprocess;}
+    t.total=w.ms();
 }

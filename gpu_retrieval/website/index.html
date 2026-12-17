@@ -104,11 +104,13 @@ footer{padding:28px 0 56px;border-top:1px solid var(--line);color:var(--ink2);fo
 <body>
 <div class="wrap">
 <header class="top">
+  <p><a href="/">&larr; Live retrieval and new benchmarks (run local API first)</a></p>
+  <p class="note">Historical v1 measurements, before the v2 timing and CPU-baseline changes.</p>
   <div class="kicker">Parallel &amp; Distributed Computing Laboratory · KLE Technological University</div>
   <h1>GPU Retrieval Pipeline with Parallel Preprocessing and Top-k Selection</h1>
   <p class="lede">For each of Q queries, find the K most similar vectors among N corpus vectors. Normalization, scoring and top-k selection all run on the GPU. Every number below is measured on an RTX 5060 Ti against a 20-thread Core Ultra 7 265K.</p>
   <div class="tiles" id="tiles"></div>
-  <p class="note" style="margin-top:12px">Speedups are ranges across corpus sizes N = 65,536 to 2,097,152 (D = 128, Q = 64, K = 10). The CPU reference is a straightforward OpenMP loop. Recall was 1.0000 in all 48 GPU runs.</p>
+  <p class="note" style="margin-top:12px">Speedups are ranges across corpus sizes N = 65,536 to 2,097,152 (D = 128, Q = 64, K = 10). The CPU reference is a straightforward OpenMP loop. Recall was 1.0000 in all 54 recorded GPU benchmark entries.</p>
 </header>
 
 <section id="pipeline">

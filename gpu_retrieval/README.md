@@ -1,284 +1,266 @@
-# GPU Retrieval Pipeline with Parallel Preprocessing and Top-k Selection
+# GPU Retrieval Pipeline with Parallel Preprocessing and Top-K Selection
+**Parallel & Distributed Computing · KLE Technological University, Hubballi**  
+**Team:** Mudit Nayak · Kartik · Manoj · Vinayak  
+**Final review evidence:** 17 December 2026 · Version 2
 
-**Parallel & Distributed Computing Laboratory** · KLE Technological University (KLETECH), Hubballi
-**Team:** Mudit Nayak · Kartik · Manoj · Vinayak  ·  **Guide / date:** _[add guide name and date]_
+![KLE Technological University](docs/figures/kle_logo.png)
 
-A CUDA implementation of exact dense retrieval (cosine similarity, top-k per query) with a serial CPU baseline, an OpenMP CPU baseline, a GPU pipeline with a custom two-stage top-k kernel, and a GPU pipeline that uses a full Thrust sort for comparison.
+## Final review: CPU-only laptop demonstration
 
----
+The current review presentation is [GPU_Retrieval_Review_No_UI.pptx](presentation/GPU_Retrieval_Review_No_UI.pptx). It uses the native C++/CUDA architecture and terminal demonstration, not the web UI. Study with the [slide-by-slide Word guide](report/PGC_Slide_by_Slide_Understanding_Guide.docx) or [PDF guide](report/PGC_Slide_by_Slide_Understanding_Guide.pdf).
 
-## Contents
+On Linux or Ubuntu WSL, from this folder:
 
-1. [Problem](#1-problem)
-2. [Pipeline design](#2-pipeline-design)
-3. [Repository layout](#3-repository-layout)
-4. [Test machine](#4-test-machine)
-5. [Build and run, step by step](#5-build-and-run-step-by-step)
-6. [Screenshots from the actual runs](#6-screenshots-from-the-actual-runs)
-7. [Results (Python-generated)](#7-results-python-generated)
-8. [Analysis](#8-analysis)
-9. [Correctness](#9-correctness)
-10. [Limitations](#10-limitations)
-11. [Future work](#11-future-work)
-12. [Troubleshooting](#12-troubleshooting)
-13. [Other deliverables](#13-other-deliverables)
-
----
-
-## 1. Problem
-
-Given N corpus vectors of dimension D and Q query vectors, return for every query the K corpus vectors with the highest cosine similarity. This is the core of semantic search, retrieval-augmented generation and recommendation. Queries are independent and every corpus vector is scored the same way, so the problem maps well onto data parallelism.
-
-The default workload is N = 1,048,576, D = 128, Q = 64, K = 10: 17.2 GFLOP of multiply-adds over a 537 MB corpus, producing a 268 MB score matrix from which only 10 values per query are kept.
-
-## 2. Pipeline design
-
-| Stage | What it does | GPU mapping |
-|---|---|---|
-| Transfer (H2D) | Copy raw vectors to the GPU | `cudaMemcpy` from pageable memory |
-| **P1** Preprocess | L2-normalize every vector so cosine becomes a dot product | One block per vector, 128 threads, shared-memory tree reduction, `rsqrtf` |
-| **P2** Score | Q x N matrix of dot products | 32x32 shared-memory tiles, padded to 32x33 (no bank conflicts), coalesced loads |
-| **P3** Top-k | K best per query | Stage 1: B blocks per query (256 threads, private sorted list of K, then K rounds of block argmax). Stage 2: one block merges the B*K candidates |
-| Transfer (D2H) | K ids and scores per query | small copy |
-
-The baseline for P3 is a full per-row `thrust::sort_by_key` (O(N log N)). The custom kernel is a single O(N) pass and needs no atomics. It supports K up to 32. Queries are processed in batches so that the score matrix never exceeds 2^27 floats.
-
-## 3. Repository layout
-
-```
-gpu_retrieval/
-├── Makefile                 make cpu | make gpu ARCH=sm_120
-├── PLAN.md                  original project plan
-├── README.md                this file
-├── src/
-│   ├── common.h             shared types, timers, data generation
-│   ├── cpu_pipeline.{h,cpp}  serial and OpenMP implementations
-│   ├── main_cpu.cpp         CPU benchmark driver (bench_cpu)
-│   ├── gpu_pipeline.{h,cu}   CUDA kernels and host orchestration
-│   └── main_gpu.cu          GPU benchmark driver (bench_gpu)
-├── scripts/
-│   ├── sweep.sh             runs all sweeps, writes results/*.csv
-│   └── plot.py              makes figures and results/summary.md
-├── results/                 CSVs, PNG figures, summary.md, hardware.txt
-├── docs/screenshots/        original and labelled terminal screenshots
-├── presentation/            GPU_Retrieval_Pipeline.pptx (23 slides)
-└── website/index.html       interactive project website (single file)
+```bash
+make clean
+make cpu
+python3 demo_ranked_cli.py
+./bench_cpu --N 65536 --D 128 --Q 8 --K 10 --threads 4 --reps 3
 ```
 
-## 4. Test machine
+The ranking demo calls the native C++ worker with a small fixed-vector corpus, returning IDs 0, 2, 1 with scores 1.0, 0.8, 0.6 in both serial and OpenMP modes. No GPU, PyTorch, NumPy, virtual environment or web server is needed. Install GNU Make, a C++17 compiler with OpenMP support and Python 3 beforehand. The understanding guide includes macOS/Homebrew GCC instructions.
 
-| Item | Value |
-|---|---|
-| CPU | Intel Core Ultra 7 265K (20 threads used for OpenMP) |
-| GPU | NVIDIA GeForce RTX 5060 Ti, 16 GB, 36 SMs, compute capability 12.0 |
-| Driver | 610.88 (Windows), 610.57.01 (WSL) |
-| CUDA | nvcc 13.3 (V13.3.73) |
-| OS | Ubuntu 24.04 LTS on WSL2 (Windows 11) |
-| Compiler | GCC 13.x, `-O3 -std=c++17 -fopenmp -march=native` |
+For GPU evidence, present the actual desktop benchmark, original screenshots, CSVs and profiling results in the archive. If available, connect to the GPU desktop via SSH and run the native GPU executable there; do not present historical GPU results as a fresh laptop run. The original UI implementation, its screenshots and academic report remain available as project evidence.
 
-## 5. Build and run, step by step
+## Project overview
+Given N corpus vectors of dimension D and Q query vectors, identify the K most similar corpus vectors for every query by exhaustive cosine similarity. The challenge is to parallelize normalization, dense scoring and selection and reduce unnecessary data movement while preserving retrieval validity.
 
-All commands run **inside WSL** (open "Ubuntu" or type `wsl` in PowerShell first; Linux commands such as `sudo` and `make` do not work in plain PowerShell).
+## Objectives
+- Implement serial/OpenMP CPU references, custom CUDA preprocessing, tiled scoring and hierarchical Top-K.
+- Compare custom selection against full Thrust sorting; compare custom scoring against cuBLAS SGEMM.
+- Keep a normalized corpus resident on the GPU and evaluate cold vs warm requests separately.
+- Measure scalability across N, D, Q, K and B; validate results against independent numerical references.
+- Demonstrate actual document ranking and a live synthetic benchmark, capture profiling and limitations.
 
-**Step 1. Check the GPU is visible from WSL**
+## Literature survey
+| Title | Year | Relevance |
+|---|---:|---|
+| [Term-weighting approaches in automatic text retrieval](https://doi.org/10.1016/0306-4573(88)90021-0) — Salton & Buckley | 1988 | Motivation for TF-IDF text vectors |
+| [Scalable Parallel Programming with CUDA](https://research.nvidia.com/publication/2008-03_scalable-parallel-programming-cuda) — Nickolls et al. | 2008 | CUDA thread hierarchy and scalable kernels |
+| [Efficient Top-K Query Processing on Massively Parallel Hardware](https://anilshanbhag.com/static/papers/gputopk_sigmod18.pdf) — Shanbhag et al. | 2018 | Parallel selection without full sorting |
+| [Billion-Scale Similarity Search with GPUs](https://doi.org/10.1109/TBDATA.2019.2921572) — Johnson et al. | 2021 (online 2019) | GPU dense similarity search |
 
+## Architecture and system modules
+```mermaid
+flowchart TD
+    CLI["Native CLI: N, D, Q, K, threads, repetitions, mode"] --> Host["Generate corpus and query vectors on host"]
+    Host --> CPU["CPU: serial / OpenMP"]
+    Host --> GPU["GPU: CUDA / Thrust / cuBLAS"]
+    CPU --> CNorm["L2 normalization"]
+    CNorm --> CScore["Dot-product scoring + local Top-K"]
+    CScore --> CMerge["Merge local candidates"]
+    GPU --> H2D["Transfer corpus and queries to device"]
+    H2D --> GNorm["Normalize vectors"]
+    GNorm --> GScore["Tiled scoring or cuBLAS SGEMM"]
+    GScore --> GSelect["Hierarchical Top-K or Thrust sort"]
+    GSelect --> D2H["Return ranked IDs and scores"]
+    CMerge --> Validate["Validate and report wall time, Recall@K and results"]
+    D2H --> Validate
+```
+
+Warm GPU requests reuse the normalized device corpus; only new queries are uploaded and normalized. The optional historical web application is outside this review architecture.
+
+1. **Input & encoding:** synthetic float32 vectors for performance; bundled 28-document TF-IDF lexical demonstration. Sentence embeddings are optional and were not tested in this evidence.
+2. **CPU reference:** serial and OpenMP query/corpus sharding, local candidate lists and deterministic merge.
+3. **GPU preprocessing:** shared-memory L2 norm reduction, zero-safe normalization.
+4. **Scoring:** shared-memory padded tiles or cuBLAS SGEMM compute normalized dot products. Bounds checks permit irregular dimensions.
+5. **Selection:** B blocks per query retain K candidates, then merge B×K candidates; compare with stable full-row Thrust sorting. K ≤ 32. Fixed small K/B give approximately linear scan complexity, not O(N) independent of K.
+6. **Persistent worker:** resident normalized GPU corpus reused, query buffers still allocated per call; score batches cap score storage at 512 MiB, not all memory.
+7. **Optional API/UI (outside final review):** FastAPI worker cache, JSON results over native IPC, search and live benchmark dashboard.
+
+## Reproduce on Windows + WSL or native Linux
+Tools: C++17, GCC/OpenMP, CUDA C++, cuBLAS, Thrust, GNU Make, Python, FastAPI, Uvicorn, scikit-learn, NumPy, Matplotlib, HTML/CSS/JS. Use WSL Ubuntu, not PowerShell for `make`. For RTX 5060 Ti:
 ```bash
 nvidia-smi
 nvcc --version
-```
-
-**Step 2. Copy the project into the WSL home folder and enter it**
-
-```bash
-cp /mnt/c/Users/<you>/Downloads/gpu_retrieval.tar.gz ~/
-cd ~ && tar xzf gpu_retrieval.tar.gz && cd gpu_retrieval
-```
-
-(If you received a zip instead: `unzip gpu_retrieval.zip && cd gpu_retrieval`.)
-
-**Step 3. Build and run the CPU baseline**
-
-```bash
+g++ --version
+make clean
 make cpu
-./bench_cpu --N 262144 --D 128 --Q 64 --K 10
-```
-
-**Step 4. Build and run the GPU pipeline** (`sm_120` is the RTX 50-series; use `sm_89` for RTX 40, `sm_86` for RTX 30, or `ARCH=native`)
-
-```bash
 make gpu ARCH=sm_120
-./bench_gpu --N 1048576 --D 128 --Q 64 --K 10
+python3 -m venv .venv
+source .venv/bin/activate
+# Lightweight offline dependencies; no PyTorch or model download needed for TF-IDF
+pip install -r requirements-tfidf.txt
+make test
+bash scripts/check_gpu.sh
+./bench_gpu --N 1048576 --D 128 --Q 64 --K 10 --threads 20 --reps 5 --extended
+THREADS=20 REPS=5 bash scripts/sweep.sh
+python scripts/plot_v2.py
+bash scripts/profile.sh
+PGC_ENCODER=tfidf python scripts/benchmark_documents.py --Q 6 --K 5 --reps 5
+PGC_ENCODER=tfidf uvicorn app.server:app --host 127.0.0.1 --port 8000
 ```
+Open http://127.0.0.1:8000. On another GPU, set the correct ARCH; on CPU-only machines build CPU, choose CPU mode and use the offline TF-IDF encoder. Install sentence-transformers/PyTorch only if you choose the optional neural encoder. See [V2 technical guide](README_V2.md) for flags, resource limits and import/SciFact instructions. The project is for local demos, not public production deployment.
 
-**Step 5. Run all sweeps and make the figures**
+## Experimental setup and measurement policy
+Intel Core Ultra 7 265K (20 OpenMP threads for sweeps); RTX 5060 Ti 16 GB class (16,311 MiB reported by nvidia-smi, device reports 17.1 GB decimal), 36 SMs, compute capability 12.0. Ubuntu WSL2, CUDA 13.3.73, GCC 15.2.0, GNU Make 4.4.1, driver KMD 610.88. See [hardware log](results_v2/hardware.txt).
+- Synthetic engine times use median native wall-clock (five repetitions), including allocations/copies inside the operation; warm-up excluded. Minimum/maximum are observed ranges, not confidence intervals.
+- **Cold** GPU includes corpus upload and normalization. **Warm** GPU excludes one-time resident corpus loading. CPU benchmark row is cold. Compare cold-to-cold for fair end-to-end speedup; warm-vs-cold CPU illustrates repeated workload advantage, not equal-residency speedup.
+- Separate CUDA-event stages occur within measured operations but do not sum to total wall time. CPU scoring stage includes selection.
+- Recall@K = exact-ID overlap vs CPU reference, not semantic relevance. Independent validation checks rank/order, score and IDs including possible floating-point ties.
 
-```bash
-bash scripts/sweep.sh
-pip install matplotlib   # once, if needed
-python3 scripts/plot.py
-```
+## Main benchmark — standalone run
+N=1,048,576, D=128, Q=64, K=10, threads=20, repetitions=5. 512 MiB corpus, 256 MiB full score matrix, about 17.18 GFLOP for scoring. [Transcribed CSV](results_v2/main_benchmark_transcribed.csv), [original screenshot](docs/screenshots/v2/10_main_benchmark.webp).
 
-This writes `results/sweep_*.csv`, `results/*.png` and `results/summary.md`.
+| Engine | Median ms | Min–max ms | Speedup vs cold CPU | Q/s | Recall@K |
+|---|---:|---:|---:|---:|---:|
+| CPU OpenMP | 580.997 | 559.878–590.499 | 1.00× | 110.2 | 1.00 |
+| Custom CUDA (cold) | 97.442 | 83.584–100.121 | 5.96× | 656.8 | 1.00 |
+| Thrust sort (cold) | 159.731 | 153.719–207.432 | 3.64× | 400.7 | 1.00 |
+| cuBLAS + Top-K (cold) | 88.433 | 81.471–92.178 | 6.57× | 723.7 | 1.00 |
+| Custom CUDA (resident) | 24.646 | 24.429–25.225 | 23.57× | 2,596.8 | 1.00 |
+| Thrust sort (resident) | 86.651 | 78.997–91.239 | 6.71× | 738.6 | 1.00 |
+| cuBLAS + Top-K (resident) | 11.899 | 11.679–12.066 | 48.83× | 5,378.6 | 1.00 |
 
-**Command-line options of `bench_gpu`:** `--N` corpus size, `--D` dimension, `--Q` queries, `--K` result size (max 32), `--reps` repetitions, `--B` stage-1 blocks per query (default auto), `--qbatch` queries per batch (default auto), `--seed` random seed, `--csv` machine-readable output.
+All seven rows independently valid.
+![Main comparison](docs/figures/main_latency.png)
 
-## 6. Screenshots from the actual runs
+### Bottleneck analysis
+![GPU stages](docs/figures/main_breakdown.png)
 
-### 6.1 GPU environment check (`nvidia-smi`)
+- Cold custom CUDA is 5.96× faster than cold CPU; cold cuBLAS is 6.57× faster.
+- Custom resident operation cuts latency from 97.442 to 24.646 ms (74.7% reduction), cuBLAS from 88.433 to 11.899 ms (86.5%). These exclude one-time corpus loading; 48.83× is warm cuBLAS vs cold CPU, not a warm-to-warm comparison.
+- H2D drops 56.447 → 0.054 ms for custom, because fewer bytes are transferred; not a bandwidth improvement. Cold corpus H2D is a major bottleneck.
+- Top-K stage: cold custom 1.902 ms vs Thrust 69.641 ms (36.6×), warm custom 1.880 vs 64.596 ms (34.4×). Full sorting performs unnecessary work when K is small.
+- Cold custom score 14.941 ms vs cuBLAS 2.109 ms (7.08×); warm score 14.445 vs 2.088 ms (6.92×).
+- Warm cuBLAS events total 4.305 ms, while wall time is 11.899 ms; remaining 7.594 ms is not explained by those event stages. Avoid attributing all of it to a particular call without evidence.
+- Thrust cold range 153.719–207.432 ms is the widest relative range of the seven paths; retain all repetitions and do not claim statistical significance.
 
-![nvidia-smi, labelled](docs/screenshots/01_nvidia-smi_labelled.png)
+## Scaling experiments (separate runs, not the standalone sample)
+Five sweeps, 27 configurations, 165 result rows, 138 GPU rows, 100% valid, all exact-ID recall 1.0; max CSV score difference 3.58e-7. Each sweep changes one variable; other parameters fixed as recorded in raw CSVs.
 
-| Label | Meaning |
-|---|---|
-| 1 | Driver 610.57 in WSL (610.88 on Windows) and CUDA 13.3: new enough for the RTX 5060 Ti |
-| 2 | The GPU as seen from WSL2: RTX 5060 Ti, 16311 MiB, idle at 3 % utilisation before the run |
-| 3 | No other process is using the GPU, so the timings are not disturbed |
+### Sweep N
+65,536→2,097,152: CPU 42.480→1,291.850 ms; cold custom 6.592→194.340 ms; warm cuBLAS 1.620→21.240 ms. Larger corpus raises work and transfer.
 
-Original: [01_nvidia-smi_original.png](docs/screenshots/01_nvidia-smi_original.png)
+[Raw CSV](results_v2/sweep_N.csv) · [Original plot](results_v2/sweep_N.png)
 
-### 6.2 Build, CPU run, GPU run and sweep
+![Sweep N](docs/figures/analysis_N.png)
 
-![build and run, labelled](docs/screenshots/02_build_and_run_labelled.png)
+### Sweep D
+64→768 at N=524,288: CPU 147.410→2,078.850 ms; warm custom 9.690→47.980 ms; warm cuBLAS 5.660→12.150 ms. At D=768 warm cuBLAS vs cold CPU reaches 171.06×; cold cuBLAS is 223.43 ms (9.30×).
 
-| Label | Meaning |
-|---|---|
-| 1 | CPU baseline (N = 262,144): serial 1099.88 ms, OpenMP with 20 threads 112.59 ms, a 9.77x speedup, and the two results are identical (recall 1.0000, score difference 0) |
-| 2 | GPU build with `nvcc -arch=sm_120` (Blackwell, compute capability 12.0) |
-| 3 | First single GPU run at N = 1,048,576: custom top-k 74.20 ms, Thrust 129.72 ms, recall 1.0000 and max score difference 2.4e-07 for both |
-| 4 | `sweep.sh` and `plot.py` produce the CSVs and PNG figures in `results/` |
+[Raw CSV](results_v2/sweep_D.csv) · [Original plot](results_v2/sweep_D.png)
 
-Note on label 3: the 7.7x shown there compares against a single CPU run of 569 ms. The same CPU configuration was measured at 397 to 569 ms across runs, while the GPU stayed at 70 to 74 ms. The sweeps below (best of repeated runs) give the more reliable range of **4.6x to 6.3x** end to end.
+![Sweep D](docs/figures/analysis_D.png)
 
-Original: [02_build_and_run_original.png](docs/screenshots/02_build_and_run_original.png)
+### Sweep Q
+1→512 at N=524,288: cold CPU 117.030→1,854.860 ms, cold cuBLAS 39.700→66.590 ms; at Q=512 cold GPU speedup 27.86×. Batching amortizes overhead.
 
-> More screenshots (for example htop/Task Manager showing the 20 OpenMP threads, or the plots opened in a viewer) can be added to `docs/screenshots/` and referenced here.
+[Raw CSV](results_v2/sweep_Q.csv) · [Original plot](results_v2/sweep_Q.png)
 
-## 7. Results (Python-generated)
+![Sweep Q](docs/figures/analysis_Q.png)
 
-All tables below are produced by `scripts/plot.py` from the CSV files in `results/` (`results/summary.md`). Times are milliseconds. "GPU custom" and "GPU Thrust" are end-to-end times including the host-to-device copy.
+### Sweep K
+1→32: custom cold selection 0.79→10.66 ms; Thrust sorting remains about 63–73 ms, less sensitive to K. Maintain small K when appropriate.
 
-### Corpus size N (D=128, Q=64, K=10)
+[Raw CSV](results_v2/sweep_K.csv) · [Original plot](results_v2/sweep_K.png)
 
-| N | CPU 20 thr (ms) | GPU custom (ms) | GPU Thrust (ms) | speedup custom | custom top-k (ms) | Thrust top-k (ms) |
-|---:|---:|---:|---:|---:|---:|---:|
-| 65,536 | 25.8 | 4.3 | 14.4 | 6.1x | 0.41 | 9.7 |
-| 131,072 | 45.4 | 9.3 | 17.4 | 4.9x | 0.65 | 9.0 |
-| 262,144 | 83.8 | 18.1 | 62.9 | 4.6x | 1.00 | 45.1 |
-| 524,288 | 200.0 | 35.4 | 80.5 | 5.6x | 1.49 | 39.1 |
-| 1,048,576 | 397.4 | 70.5 | 137.0 | 5.6x | 2.22 | 63.1 |
-| 2,097,152 | 871.8 | 137.8 | 213.6 | 6.3x | 3.24 | 73.4 |
+![Sweep K](docs/figures/analysis_K.png)
 
-### K (N=1,048,576, D=128, Q=64)
+### Sweep B
+B=1,4,16,64,256,1024 at N=1,048,576, Q=16. Measured custom selection 1.64, 0.72, 0.99, 1.25, 1.69, 1.82 ms. B=4 is best tested for this configuration only.
 
-| K | CPU 20 thr (ms) | GPU custom (ms) | GPU Thrust (ms) | speedup custom | custom top-k (ms) | Thrust top-k (ms) |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 469.8 | 69.0 | 139.4 | 6.8x | 0.76 | 66.1 |
-| 5 | 421.4 | 68.8 | 123.3 | 6.1x | 1.09 | 48.6 |
-| 10 | 408.2 | 69.8 | 116.8 | 5.8x | 2.23 | 48.5 |
-| 16 | 434.8 | 70.7 | 144.9 | 6.1x | 4.08 | 71.0 |
-| 32 | 424.3 | 78.6 | 147.7 | 5.4x | 11.62 | 70.9 |
+[Raw CSV](results_v2/sweep_B.csv) · [Original plot](results_v2/sweep_B.png)
 
-### Queries Q (N=524,288, D=128, K=10)
+![Sweep B](docs/figures/analysis_B.png)
 
-| Q | CPU 20 thr (ms) | GPU custom (ms) | GPU Thrust (ms) | speedup custom | custom top-k (ms) | Thrust top-k (ms) |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 49.0 | 34.2 | 38.6 | 1.4x | 0.09 | 3.4 |
-| 8 | 61.5 | 50.0 | 51.3 | 1.2x | 0.42 | 9.3 |
-| 32 | 132.5 | 36.5 | 69.9 | 3.6x | 1.05 | 33.1 |
-| 128 | 580.4 | 51.9 | 336.2 | 11.2x | 2.50 | 277.5 |
-| 512 | 2505.7 | 107.6 | 1408.4 | 23.3x | 7.63 | 1271.6 |
+## Profiling and correctness
+Nsight Systems (N=65,536 D=128 Q=32 K=10 threads=8, single repetition) captured the CUDA timeline and SQLite statistics. GPU kernel-time shares: tiled score 49.4%, Top-K 30.5%, normalization 20.1%; H2D is 99.9% of **copy time**, not total runtime. CUDA API summary cudaFree 92.7% is dominated by one long call; not representative of steady-state kernel time. Trace files: [nsys report](results_v2/profiles/retrieval_timeline.nsys-rep), [SQLite](results_v2/profiles/retrieval_timeline.sqlite). Nsight Compute failed with ERR_NVGPUCTRPERM. Compute Sanitizer could not initialize WDDM debugger/device support; no memory-safety pass or occupancy figures claimed.
+CPU unit tests and four integration tests passed. GPU edge tests returned valid results, including irregular D and N, and D=1 where six GPU modes had recall=.875 because of ties but independent numerical validity passed. See raw logs in docs/evidence.
 
-### Dimension D (N=524,288, Q=64, K=10)
+## Live document retrieval
+Bundled 28 documents, 450-dimensional TF-IDF, 6 queries, Top-5, five repetitions. Native cold load + query and warm query latency exclude Python IPC and process startup; these are a different protocol from synthetic sweeps. Encoding median 0.5077 ms. All modes valid, exact-ID recall 1.
 
-| D | CPU 20 thr (ms) | GPU custom (ms) | GPU Thrust (ms) | speedup custom | custom top-k (ms) | Thrust top-k (ms) |
-|---:|---:|---:|---:|---:|---:|---:|
-| 64 | 94.0 | 19.4 | 55.8 | 4.8x | 1.52 | 37.4 |
-| 128 | 203.7 | 42.5 | 90.1 | 4.8x | 1.51 | 51.8 |
-| 256 | 529.9 | 70.8 | 116.4 | 7.5x | 1.52 | 45.8 |
-| 384 | 780.2 | 146.6 | 293.9 | 5.3x | 1.55 | 144.0 |
-| 768 | 1907.9 | 270.2 | 377.7 | 7.1x | 1.51 | 92.6 |
+| Mode | Cold load + query (ms) | Warm query (ms) |
+|---|---:|---:|
+| serial | 7.5584 | 0.0288 |
+| openmp | 11.5314 | 2.9065 |
+| custom | 249.9695 | 0.7400 |
+| thrust | 318.4391 | 1.3407 |
+| cublas | 525.3845 | 0.6850 |
 
+Serial CPU wins at this tiny scale. The UI confirms actual ranked text, not just synthetic vectors; memory coalescing is the highest ranked result for the corresponding query (score 0.2011). These are lexical scores, not judged semantic relevance. Use a larger corpus and judged qrels to evaluate relevance.
 
-### Figures (from `scripts/plot.py`)
+## Implementation screenshots (original captures)
 
-**Scaling with corpus size**
+### Live Resident Search
+Resident custom CUDA query: 28 documents, D=450, K=5; zero corpus load, 0.604 ms native, 0.857 ms request/IPC; TF-IDF lexical mode.
 
-![sweep N](results/sweep_N.png)
+![01_live_resident_search](docs/screenshots/v2/01_live_resident_search.webp)
 
-**End-to-end speedup, compute-only speedup and custom top-k versus Thrust**
+### Ranked Documents
+The five results have decreasing cosine scores 0.2011, 0.1154, 0.1099, 0.1077 and 0.0860; memory coalescing ranks first. The original capture includes a Windows Snipping Tool notification.
 
-![speedup N](results/speedup_N.png)
+![02_ranked_documents](docs/screenshots/v2/02_ranked_documents.webp)
 
-**Where the time goes (N = 1,048,576)**
+### Aligned Benchmark
+N=65,536, D=128, Q=8, K=10, three repetitions, four threads: CPU 28.554 ms, custom cold 5.929 ms, custom warm 1.641 ms, cuBLAS warm 1.202 ms. All seven rows valid.
 
-![stage breakdown](results/stage_breakdown.png)
+![03_aligned_benchmark](docs/screenshots/v2/03_aligned_benchmark.webp)
 
-**Effect of K**
+### Unaligned Benchmark
+N=65,541 and D=145 test boundary masking; CPU 21.803 ms, custom cold 6.251 ms, custom warm 2.077 ms, cuBLAS warm 1.058 ms. All seven rows valid.
 
-![sweep K](results/sweep_K.png)
+![04_unaligned_benchmark](docs/screenshots/v2/04_unaligned_benchmark.webp)
 
-**Effect of the number of queries Q**
+### Small Workload
+N=1,123, D=145, Q=8: CPU 0.157 ms is faster than custom warm 0.285 ms (GPU overhead dominates). All seven rows valid.
 
-![sweep Q](results/sweep_Q.png)
+![05_small_workload](docs/screenshots/v2/05_small_workload.webp)
 
-**Effect of the embedding dimension D**
+### Hardware
+RTX 5060 Ti, NVIDIA-SMI 610.57.01, KMD 610.88, CUDA 13.3, GCC 15.2.0, GNU Make 4.4.1.
 
-![sweep D](results/sweep_D.png)
+![06_hardware](docs/screenshots/v2/06_hardware.webp)
 
-**Stage-1 block count B** (N = 1,048,576, Q = 16, custom top-k only): top-k time by B is 1.73 ms (B=1), 0.80 (4), 1.14 (16), 1.31 (64), 1.75 (256), 1.87 (1024). These values are small and noisy, so B = 4 being best should not be over-read.
+### Build
+make cpu and make gpu ARCH=sm_120 build native benchmarks and workers with OpenMP, CUDA, cuBLAS.
 
-## 8. Analysis
+![07_build](docs/screenshots/v2/07_build.webp)
 
-**Headline numbers** (D = 128, Q = 64, K = 10 unless stated)
+### Automated Tests
+CPU correctness/sharding/ties and four Python integration tests passed; D=1 exact-ID recall 0.875 on GPU but numerical validation passed. Other shown cases pass.
 
-| Metric | Result |
-|---|---|
-| End-to-end speedup over 20 CPU threads, including transfer | 4.6x to 6.3x |
-| Compute-only speedup (preprocess + score + top-k) | 16x to 23x |
-| Custom top-k versus full Thrust sort | 14x to 45x across N (167x at Q = 512) |
-| Scoring kernel throughput | about 1.2 TFLOPS (17.2 GFLOP in 14.4 ms) |
-| Host-to-device copy | 537 MB in about 51 ms, roughly 10.5 GB/s from pageable memory |
+![08_automated_tests](docs/screenshots/v2/08_automated_tests.webp)
 
-1. **The copy is the bottleneck.** At N = 1,048,576 the GPU run takes 70.5 ms, of which 50.9 ms (72 %) is the host-to-device transfer. Preprocess 2.9 ms, score 14.4 ms and top-k 2.2 ms together are only 19.5 ms. This is why the compute-only speedup (16x to 23x) is much larger than the end-to-end speedup.
-2. **The custom top-k is the main algorithmic gain.** Sorting every row costs 63 ms at this size against 2.2 ms for the two-stage selection. With the Thrust variant, top-k becomes the slowest GPU stage.
-3. **K matters for the custom kernel, not for sorting.** Custom top-k grows from 0.76 ms (K = 1) to 11.6 ms (K = 32) because each thread's insertion list gets longer, yet it is still about 6x faster than sorting at K = 32.
-4. **Batch size matters.** With one query the speedup is only 1.4x, because the corpus copy costs about 29 ms regardless of Q. At 512 queries it is 23x.
-5. **Throughput estimates** (1.2 TFLOPS, about 93 GB/s of scoring traffic) are derived from measured times and are estimates. Both are well below the hardware peak, which suggests cuBLAS or tensor-core scoring and overlapped, pinned transfers as the next improvements.
+### Gpu Edge Cases
+Awkward dimensions, small N and query batching pass numerical checks; Compute Sanitizer reports WDDM debugger/device initialization errors, so no memory-safety pass is claimed.
 
-## 9. Correctness
+![09_gpu_edge_cases](docs/screenshots/v2/09_gpu_edge_cases.webp)
 
-Every run compares the GPU result with the CPU result. Across all 48 GPU runs in the sweeps, recall@K was **1.0000** for both the custom top-k and the Thrust variant, and the maximum score difference was **3.58e-07** (float32 rounding). Serial and OpenMP CPU results are identical.
+### Main Benchmark
+Standalone million-vector benchmark: CPU 580.997 ms, custom cold 97.442 ms, custom warm 24.646 ms, cuBLAS warm 11.899 ms; all seven valid, recall 1.0.
 
-## 10. Limitations
+![10_main_benchmark](docs/screenshots/v2/10_main_benchmark.webp)
 
-- **Run-to-run variance.** The same CPU configuration took 397 to 569 ms in different runs, so speedups are reported as ranges, not a single number. The D = 384 row shows an unexplained preprocessing outlier (26.9 ms against about 3 ms at D = 256); it was not investigated.
-- Synthetic random vectors, not real embeddings (the cost per vector is the same, the structure differs).
-- Single GPU, single machine, WSL2 (which can add transfer overhead compared with native Linux).
-- K is limited to 32; the full Q x N score matrix is materialized (in batches).
-- The CPU reference is plain loop code, not an optimized BLAS library, so the CPU baseline could be improved.
-- The 49 % parallel efficiency of the OpenMP baseline (9.77x on 20 threads) was not profiled; memory bandwidth and the mix of performance and efficiency cores are plausible causes.
+### Scalability Sweeps
+All five sweeps and the generated plots are present in results_v2; 165 result rows, all valid.
 
-## 11. Future work
+![11_scalability_sweeps](docs/screenshots/v2/11_scalability_sweeps.webp)
 
-- Pinned host memory and CUDA streams to overlap the copy with compute (largest single gain).
-- cuBLAS SGEMM, FP16 or tensor-core scoring, and a fused score + top-k kernel that avoids the 268 MB score matrix.
-- Radix-select for K above 32, multi-GPU sharding for larger corpora, and real embedding datasets.
+### Nsys Kernel Profile
+Nsight Systems collected CUDA/API trace for N=65,536, D=128, Q=32; kernel time split scoring 49.4%, Top-K 30.5%, normalization 20.1%.
 
-## 12. Troubleshooting
+![12_nsys_kernel_profile](docs/screenshots/v2/12_nsys_kernel_profile.webp)
 
-| Problem | Fix |
-|---|---|
-| `sudo` or `make` "not found" / sudo disabled message in PowerShell | You are in Windows PowerShell. Type `wsl` first. |
-| Forgot the WSL password | In PowerShell: `wsl -u root`, then `passwd <your-username>` (list users with `ls /home`), then `exit` |
-| `nvidia-smi` not found in WSL | Update the NVIDIA Windows driver; do not install a Linux display driver inside WSL |
-| `nvcc: command not found` | Install the CUDA toolkit for WSL-Ubuntu and add `/usr/local/cuda/bin` to `PATH` |
-| `nvcc fatal: Unsupported gpu architecture` | Use `ARCH=sm_89` / `sm_86`, or `ARCH=native`, to match your GPU |
-| `bench_gpu` says it must be built first | Run `make gpu ARCH=...` before `bash scripts/sweep.sh` |
-| `matplotlib` missing | `pip install matplotlib` (add `--break-system-packages` on Ubuntu 24.04 if pip refuses) |
-| Very different CPU timings between runs | Close other programs and repeat; report ranges |
+### Transfer Profile Document Bench
+Nsight Systems transfer stats: H2D 99.9% of copy time; Nsight Compute counter access denied. TF-IDF 28-document test passes all five modes; serial CPU fastest.
 
-## 13. Other deliverables
+![13_transfer_profile_document_bench](docs/screenshots/v2/13_transfer_profile_document_bench.webp)
 
-- `presentation/GPU_Retrieval_Pipeline.pptx`: 23-slide deck with speaker notes, native charts and tables.
-- `website/index.html`: single-file interactive project website (open in any browser).
-- `PLAN.md`: the original project plan.
+## Completion & limitations
+**Completed and tested on team hardware:** CPU/GPU builds, serial and OpenMP CPU, custom CUDA and Thrust and cuBLAS, cold/warm retrieval, persistent native search, live UI, synthetic scalability, score and ID validation, bundled TF-IDF benchmark and Nsight Systems capture.
+
+**Not completed or not evidenced:** successful Compute Sanitizer, Nsight Compute hardware counters, external semantic benchmark and judged relevance, production deployment, power/energy or multi-GPU scaling. No claim that GPU wins for every workload. Future improvements: GPU buffer reuse, pinned/async transfer, fused scoring/selection, autotuning B, larger judged data, and native Linux profiling.
+
+## Organized deliverables
+- `src/`, `app/`, `website/`, `scripts/`, `tests/`, `data/`: tested V2 source and data.
+- `results_v2/`: genuine V2 CSVs, plots, profiling, independent standalone transcription.
+- `docs/screenshots/v2/`, `docs/evidence/`: 13 raw screenshots and terminal logs, evidence index.
+- `docs/figures/`: additional analysis plots, architecture, university logo.
+- `presentation/GPU_Retrieval_Review_No_UI.pptx`: current final review.
+- `demo_ranked_cli.py`: CPU-only native ranked retrieval demonstration.
+- `report/PGC_Slide_by_Slide_Understanding_Guide.docx` and PDF: review preparation, viva and laptop instructions.
+- `report/PGC_Project_Report.docx` and PDF: detailed academic report.
+- `results/`, `docs/README_V1_historical.md`, `presentation/GPU_Retrieval_Pipeline_V1_Historical.pptx`: historical V1 evidence only.
+Original platform-specific compiled binaries were excluded; rebuild with Makefile. Source and measured results have not been rerun or altered during packaging.

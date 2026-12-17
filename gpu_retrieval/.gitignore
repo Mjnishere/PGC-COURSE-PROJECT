@@ -1,0 +1,11 @@
+/bench_cpu
+/bench_gpu
+/retrieval_cpu
+/retrieval_gpu
+/.venv/
+/results_v2/
+__pycache__/
+*.pyc
+/data/scifact_*.jsonl
+/data/SCIFACT_SOURCE.txt
+/data/custom_documents.jsonl

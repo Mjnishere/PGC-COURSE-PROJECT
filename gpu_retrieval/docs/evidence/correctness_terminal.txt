@@ -1,0 +1,123 @@
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ make test
+bash scripts/check_gpu.sh
+g++ -O3 -std=c++17 -fopenmp -march=native -Isrc tests/test_cpu.cpp src/cpu_pipeline.cpp -o /tmp/pgc_test_cpu
+/tmp/pgc_test_cpu
+CPU correctness, sharding, ties and input validation passed
+python3 -m unittest discover -s tests -v
+test_search_benchmark (test_integration.ApiTests.test_search_benchmark) ... /home/mudit/PGC_COURSE_PROJECT_V2/gpu_retrieval/.venv/lib/python3.14/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+ok
+test_bad_args (test_integration.NativeTests.test_bad_args) ... ok
+test_benchmark (test_integration.NativeTests.test_benchmark) ... ok
+test_persistent_worker (test_integration.NativeTests.test_persistent_worker) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.746s
+
+OK
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=1 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.019 | range 0.019..0.019 | H2D 0.000 pre 0.003 score 0.016 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.369 | range 1.250..1.369 | H2D 0.085 pre 0.014 score 0.009 topk 0.056 D2H 0.147 | 0.01x | recall 0.87500000 valid yes
+gpu_thrust_sort          wall     1.746 | range 1.619..1.746 | H2D 0.083 pre 0.017 score 0.011 topk 0.497 D2H 0.174 | 0.01x | recall 0.87500000 valid yes
+gpu_cublas_topk          wall     3.889 | range 3.812..3.889 | H2D 0.119 pre 0.022 score 0.080 topk 0.126 D2H 0.204 | 0.00x | recall 0.87500000 valid yes
+gpu_custom_topk_warm     wall     0.487 | range 0.389..0.487 | H2D 0.097 pre 0.038 score 0.012 topk 0.058 D2H 0.104 | 0.04x | recall 0.87500000 valid yes
+gpu_thrust_sort_warm     wall     1.350 | range 0.939..1.350 | H2D 0.107 pre 0.005 score 0.007 topk 0.485 D2H 0.166 | 0.01x | recall 0.87500000 valid yes
+gpu_cublas_topk_warm     wall     0.963 | range 0.823..0.963 | H2D 0.237 pre 0.034 score 0.057 topk 0.076 D2H 0.189 | 0.02x | recall 0.87500000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=31 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.037 | range 0.036..0.037 | H2D 0.000 pre 0.005 score 0.031 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.350 | range 1.119..1.350 | H2D 0.101 pre 0.069 score 0.014 topk 0.056 D2H 0.145 | 0.03x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     2.438 | range 1.973..2.438 | H2D 0.161 pre 0.020 score 0.012 topk 0.736 D2H 0.212 | 0.02x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     4.155 | range 3.944..4.155 | H2D 0.136 pre 0.100 score 0.130 topk 0.060 D2H 0.151 | 0.01x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.972 | range 0.492..0.972 | H2D 0.035 pre 0.033 score 0.063 topk 0.061 D2H 0.181 | 0.04x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.914 | range 0.779..0.914 | H2D 0.059 pre 0.008 score 0.009 topk 0.476 D2H 0.135 | 0.04x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.459 | range 0.436..0.459 | H2D 0.040 pre 0.009 score 0.009 topk 0.054 D2H 0.133 | 0.08x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=32 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.062 | range 0.027..0.062 | H2D 0.000 pre 0.004 score 0.058 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.329 | range 1.217..1.329 | H2D 0.109 pre 0.017 score 0.009 topk 0.056 D2H 0.162 | 0.05x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     1.778 | range 1.421..1.778 | H2D 0.114 pre 0.085 score 0.042 topk 0.480 D2H 0.143 | 0.04x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     4.026 | range 3.333..4.026 | H2D 0.141 pre 0.025 score 0.077 topk 0.117 D2H 0.196 | 0.02x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.748 | range 0.707..0.748 | H2D 0.107 pre 0.013 score 0.009 topk 0.059 D2H 0.190 | 0.08x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     1.343 | range 1.332..1.343 | H2D 0.074 pre 0.011 score 0.013 topk 0.693 D2H 0.192 | 0.05x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.435 | range 0.391..0.435 | H2D 0.025 pre 0.023 score 0.031 topk 0.060 D2H 0.102 | 0.14x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=33 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.028 | range 0.025..0.028 | H2D 0.000 pre 0.005 score 0.022 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.488 | range 1.421..1.488 | H2D 0.095 pre 0.071 score 0.034 topk 0.060 D2H 0.154 | 0.02x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     1.765 | range 1.675..1.765 | H2D 0.085 pre 0.036 score 0.010 topk 0.485 D2H 0.147 | 0.02x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     3.866 | range 3.365..3.866 | H2D 0.152 pre 0.024 score 0.087 topk 0.057 D2H 0.198 | 0.01x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.918 | range 0.425..0.918 | H2D 0.057 pre 0.013 score 0.012 topk 0.059 D2H 0.133 | 0.03x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     1.389 | range 0.901..1.389 | H2D 0.026 pre 0.010 score 0.014 topk 0.711 D2H 0.291 | 0.02x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.537 | range 0.346..0.537 | H2D 0.047 pre 0.062 score 0.014 topk 0.058 D2H 0.104 | 0.05x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=37 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.026 | range 0.024..0.026 | H2D 0.000 pre 0.004 score 0.021 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.460 | range 1.439..1.460 | H2D 0.084 pre 0.020 score 0.014 topk 0.057 D2H 0.110 | 0.02x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     2.018 | range 1.565..2.018 | H2D 0.089 pre 0.095 score 0.045 topk 0.542 D2H 0.130 | 0.01x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     4.002 | range 3.516..4.002 | H2D 0.115 pre 0.027 score 0.034 topk 0.081 D2H 0.151 | 0.01x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.746 | range 0.421..0.746 | H2D 0.028 pre 0.010 score 0.012 topk 0.057 D2H 0.483 | 0.03x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.640 | range 0.568..0.640 | H2D 0.023 pre 0.010 score 0.013 topk 0.336 D2H 0.122 | 0.04x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.720 | range 0.716..0.720 | H2D 0.073 pre 0.008 score 0.010 topk 0.056 D2H 0.207 | 0.04x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=128 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.037 | range 0.033..0.037 | H2D 0.000 pre 0.006 score 0.029 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.724 | range 1.057..1.724 | H2D 0.204 pre 0.082 score 0.014 topk 0.056 D2H 0.231 | 0.02x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     1.640 | range 1.391..1.640 | H2D 0.119 pre 0.022 score 0.015 topk 0.364 D2H 0.117 | 0.02x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     3.719 | range 2.468..3.719 | H2D 0.251 pre 0.036 score 0.031 topk 0.058 D2H 0.104 | 0.01x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.514 | range 0.408..0.514 | H2D 0.150 pre 0.008 score 0.013 topk 0.059 D2H 0.101 | 0.07x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.926 | range 0.709..0.926 | H2D 0.322 pre 0.009 score 0.014 topk 0.271 D2H 0.114 | 0.04x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.616 | range 0.342..0.616 | H2D 0.042 pre 0.006 score 0.028 topk 0.057 D2H 0.197 | 0.06x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=384 Q=3 K=32 threads=4 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     0.056 | range 0.053..0.056 | H2D 0.000 pre 0.015 score 0.035 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.794 | range 1.453..1.794 | H2D 0.155 pre 0.110 score 0.030 topk 0.056 D2H 0.234 | 0.03x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     3.267 | range 2.751..3.267 | H2D 0.122 pre 0.128 score 0.028 topk 0.681 D2H 0.182 | 0.02x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     3.198 | range 2.806..3.198 | H2D 0.109 pre 0.034 score 0.035 topk 0.086 D2H 0.106 | 0.02x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.615 | range 0.492..0.615 | H2D 0.152 pre 0.009 score 0.053 topk 0.055 D2H 0.136 | 0.09x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.658 | range 0.633..0.658 | H2D 0.024 pre 0.012 score 0.028 topk 0.324 D2H 0.136 | 0.09x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.355 | range 0.355..0.355 | H2D 0.025 pre 0.010 score 0.009 topk 0.057 D2H 0.105 | 0.16x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=3 D=1 Q=1 K=3 threads=20 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     4.071 | range 0.185..4.071 | H2D 0.000 pre 3.888 score 0.181 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.165 | range 1.141..1.165 | H2D 0.068 pre 0.020 score 0.009 topk 0.042 D2H 0.125 | 3.49x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     1.697 | range 1.415..1.697 | H2D 0.181 pre 0.100 score 0.029 topk 0.260 D2H 0.193 | 2.40x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     3.950 | range 3.617..3.950 | H2D 0.150 pre 0.024 score 0.011 topk 0.045 D2H 0.118 | 1.03x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.588 | range 0.508..0.588 | H2D 0.040 pre 0.058 score 0.013 topk 0.019 D2H 0.144 | 6.93x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.554 | range 0.522..0.554 | H2D 0.035 pre 0.009 score 0.011 topk 0.165 D2H 0.138 | 7.35x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.509 | range 0.397..0.509 | H2D 0.037 pre 0.010 score 0.048 topk 0.015 D2H 0.144 | 8.00x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=129 D=37 Q=7 K=10 threads=20 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall     6.580 | range 0.086..6.580 | H2D 0.000 pre 6.033 score 0.543 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.864 | range 1.525..1.864 | H2D 0.102 pre 0.071 score 0.074 topk 0.130 D2H 0.159 | 3.53x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     2.779 | range 2.195..2.779 | H2D 0.100 pre 0.018 score 0.052 topk 1.171 D2H 0.158 | 2.37x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     3.339 | range 3.202..3.339 | H2D 0.095 pre 0.043 score 0.086 topk 0.096 D2H 0.127 | 1.97x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.756 | range 0.684..0.756 | H2D 0.032 pre 0.007 score 0.038 topk 0.094 D2H 0.142 | 8.71x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     1.841 | range 1.557..1.841 | H2D 0.020 pre 0.005 score 0.043 topk 1.249 D2H 0.123 | 3.57x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.491 | range 0.482..0.491 | H2D 0.017 pre 0.006 score 0.056 topk 0.092 D2H 0.102 | 13.41x | recall 1.00000000 valid yes
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=1 D=1 Q=1 K=1 threads=20 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall    13.581 | range 13.581..13.581 | H2D 0.000 pre 7.142 score 6.438 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.252 | range 1.252..1.252 | H2D 0.116 pre 0.049 score 0.010 topk 0.017 D2H 0.124 | 10.85x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     1.292 | range 1.292..1.292 | H2D 0.086 pre 0.018 score 0.010 topk 0.154 D2H 0.183 | 10.52x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     2.335 | range 2.335..2.335 | H2D 0.046 pre 0.014 score 0.029 topk 0.031 D2H 0.109 | 5.82x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.289 | range 0.289..0.289 | H2D 0.019 pre 0.006 score 0.010 topk 0.011 D2H 0.108 | 47.01x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.324 | range 0.324..0.324 | H2D 0.018 pre 0.007 score 0.011 topk 0.081 D2H 0.093 | 41.89x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.250 | range 0.250..0.250 | H2D 0.018 pre 0.006 score 0.006 topk 0.012 D2H 0.102 | 54.34x | recall 1.00000000 valid yes
+========= COMPUTE-SANITIZER
+========= Error: Failed to initialize WDDM debugger interface. Please run EnableDebuggerInterface.bat as an administrator
+=========
+========= Error: Device not supported. Please refer to the "Supported Devices" section of the sanitizer documentation
+=========
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=73 D=37 Q=3 K=32 threads=20 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall    46.946 | range 46.946..46.946 | H2D 0.000 pre 28.809 score 18.132 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     1.511 | range 1.511..1.511 | H2D 0.146 pre 0.032 score 0.013 topk 0.107 D2H 0.158 | 31.06x | recall 1.00000000 valid yes
+gpu_thrust_sort          wall     2.273 | range 2.273..2.273 | H2D 0.139 pre 0.048 score 0.016 topk 0.572 D2H 0.172 | 20.65x | recall 1.00000000 valid yes
+gpu_cublas_topk          wall     2.929 | range 2.929..2.929 | H2D 0.071 pre 0.020 score 0.041 topk 0.106 D2H 0.125 | 16.03x | recall 1.00000000 valid yes
+gpu_custom_topk_warm     wall     0.424 | range 0.424..0.424 | H2D 0.021 pre 0.032 score 0.009 topk 0.108 D2H 0.103 | 110.77x | recall 1.00000000 valid yes
+gpu_thrust_sort_warm     wall     0.596 | range 0.596..0.596 | H2D 0.017 pre 0.008 score 0.009 topk 0.317 D2H 0.104 | 78.83x | recall 1.00000000 valid yes
+gpu_cublas_topk_warm     wall     0.526 | range 0.526..0.526 | H2D 0.068 pre 0.007 score 0.019 topk 0.108 D2H 0.106 | 89.34x | recall 1.00000000 valid yes
+========= ERROR SUMMARY: 2 errors
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$

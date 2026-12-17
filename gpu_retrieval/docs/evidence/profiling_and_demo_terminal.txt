@@ -1,0 +1,135 @@
+00000000 valid yes
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ THREADS=20 REPS=5 bash scripts/sweep.sh
+New benchmark CSVs written to results_v2
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ python scripts/plot_v2.py
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ ls -lh results_v2/
+total 480K
+-rw-r--r-- 1 mudit mudit 5.0K Dec 17 03:47 hardware.txt
+-rw-r--r-- 1 mudit mudit  13K Dec 17 03:47 summary.md
+-rw-r--r-- 1 mudit mudit 2.3K Dec 17 03:47 sweep_B.csv
+-rw-r--r-- 1 mudit mudit  42K Dec 17 03:47 sweep_B.png
+-rw-r--r-- 1 mudit mudit 4.3K Dec 17 03:46 sweep_D.csv
+-rw-r--r-- 1 mudit mudit  92K Dec 17 03:47 sweep_D.png
+-rw-r--r-- 1 mudit mudit 4.4K Dec 17 03:45 sweep_K.csv
+-rw-r--r-- 1 mudit mudit  71K Dec 17 03:47 sweep_K.png
+-rw-r--r-- 1 mudit mudit 5.1K Dec 17 03:44 sweep_N.csv
+-rw-r--r-- 1 mudit mudit 110K Dec 17 03:47 sweep_N.png
+-rw-r--r-- 1 mudit mudit 4.3K Dec 17 03:46 sweep_Q.csv
+-rw-r--r-- 1 mudit mudit  99K Dec 17 03:47 sweep_Q.png
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ bash scripts/profile.sh
+Collecting data...
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=65536 D=128 Q=32 K=10 threads=8 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall    32.036 | range 32.036..32.036 | H2D 0.000 pre 1.200 score 18.193 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+gpu_custom_topk          wall     6.096 | range 6.096..6.096 | H2D 2.951 pre 0.201 score 0.445 topk 0.277 D2H 0.106 | 5.25x | recall 1.00000000 valid yes
+Generating '/tmp/nsys-report-67b6.qdstrm'
+[1/7] [========================100%] retrieval_timeline.nsys-rep
+[2/7] [========================100%] retrieval_timeline.sqlite
+[3/7] Executing 'osrt_sum' stats report
+
+ Time (%)  Total Time (ns)  Num Calls   Avg (ns)    Med (ns)   Min (ns)  Max (ns)   StdDev (ns)           Name
+ --------  ---------------  ---------  ----------  ----------  --------  ---------  -----------  ----------------------
+     62.9        602486754         11  54771523.1  61118904.0      2132  100207270   44742861.5  poll
+     17.5        167511713        737    227288.6      8414.0      1020   12540562     897750.4  ioctl
+     16.4        157312241          3  52437413.7   3501022.0   2249704  151561515   85846269.9  fread
+      1.2         11509256         33    348765.3      3955.0      1482    5434920    1159361.4  fopen
+      0.7          6545632         11    595057.5    200386.0    135144    4465774    1286371.2  pthread_create
+      0.5          4659218          6    776536.3     10295.0      2682    4482967    1816668.6  open
+      0.4          3494246          1   3494246.0   3494246.0   3494246    3494246          0.0  close
+      0.2          2086106         16    130381.6     10946.5      1146    1930183     480012.6  fclose
+      0.1           944914          4    236228.5     82247.0     77628     702792     311050.3  sem_timedwait
+      0.1           494116          1    494116.0    494116.0    494116     494116          0.0  pthread_join
+      0.0           350137         22     15915.3     14845.0      5686      40247       8925.2  mmap
+      0.0           164030         20      8201.5      3776.0      2823      72635      15471.9  fgets
+      0.0           132229          1    132229.0    132229.0    132229     132229          0.0  pthread_cond_wait
+      0.0            19047          3      6349.0      6321.0      5519       7207        844.3  write
+      0.0            18152          4      4538.0      4812.5      1698       6829       2575.4  pipe2
+      0.0             7563          4      1890.8      1801.0      1418       2543        490.2  read
+      0.0             6138          1      6138.0      6138.0      6138       6138          0.0  pthread_cond_broadcast
+      0.0             5491          3      1830.3      1940.0      1601       1950        198.7  fcntl
+      0.0             4559          2      2279.5      2279.5      1412       3147       1226.8  fwrite
+
+[4/7] Executing 'cuda_api_sum' stats report
+
+ Time (%)  Total Time (ns)  Num Calls   Avg (ns)   Med (ns)   Min (ns)  Max (ns)   StdDev (ns)           Name
+ --------  ---------------  ---------  ----------  ---------  --------  ---------  -----------  -----------------------
+     92.7        269772213         15  17984814.2     8227.0       776  268792068   69383783.3  cudaFree
+      2.6          7517491          8    939686.4    71384.5     26990    3697889    1628905.5  cudaMemcpy
+      1.6          4731110         14    337936.4     3257.5      1111    3391222     888092.2  cudaMalloc
+      0.8          2211429         14    157959.2    60887.5      7307     481703     171184.0  cudaEventSynchronize
+      0.8          2185243         28     78044.4     3321.0      1567    2042895     385108.4  cudaEventRecord
+      0.5          1503048          1   1503048.0  1503048.0   1503048    1503048          0.0  cuLibraryLoadData
+      0.5          1334906         10    133490.6    11293.0      4105    1225462     383762.5  cudaLaunchKernel
+      0.4          1228838         28     43887.1      241.0       167    1216306     229772.9  cudaEventCreate
+      0.2           603668          3    201222.7      685.0       158     602825     347797.9  cuLibraryGetKernel
+      0.0            11195         28       399.8      208.0       144       1948        452.6  cudaEventDestroy
+      0.0             4211          1      4211.0     4211.0      4211       4211          0.0  cuModuleGetLoadingMode
+      0.0             3512         10       351.2      116.5        62       1348        414.8  cuKernelGetName
+      0.0              377          1       377.0      377.0       377        377          0.0  cudaGetDeviceProperties
+
+[5/7] Executing 'cuda_gpu_kern_sum' stats report
+
+ Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                            Name
+ --------  ---------------  ---------  --------  --------  --------  --------  -----------  -----------------------------------------------------------------------------------------
+     49.4           875124          2  437562.0  437562.0    437386    437738        248.9  score_tiled(const float *, const float *, float *, int, int, int)
+     30.5           539693          4  134923.3  134387.0      8161    262758     146283.7  topk_block(const float *, const int *, unsigned long, int, int, int, int, float *, int *)
+     20.1           355752          4   88938.0   88290.0       960    178212     101557.1  normalize_rows(float *, int)                  
+
+[6/7] Executing 'cuda_gpu_mem_time_sum' stats report
+
+ Time (%)  Total Time (ns)  Count  Avg (ns)   Med (ns)   Min (ns)  Max (ns)  StdDev (ns)           Operation
+ --------  ---------------  -----  ---------  ---------  --------  --------  -----------  ----------------------------
+     99.9          5680834      4  1420208.5  1398080.0      1344   2883330    1638671.1  [CUDA memcpy Host-to-Device]
+      0.1             5984      4     1496.0     1504.0      1312      1664        194.4  [CUDA memcpy Device-to-Host]
+
+[7/7] Executing 'cuda_gpu_mem_size_sum' stats report
+
+ Total (MB)  Count  Avg (MB)  Med (MB)  Min (MB)  Max (MB)  StdDev (MB)           Operation
+ ----------  -----  --------  --------  --------  --------  -----------  ----------------------------
+     67.142      4    16.785    16.785     0.016    33.554       19.363  [CUDA memcpy Host-to-Device]
+      0.005      4     0.001     0.001     0.001     0.001        0.000  [CUDA memcpy Device-to-Host]
+
+Generated:
+        /home/mudit/PGC_COURSE_PROJECT_V2/gpu_retrieval/results_v2/profiles/retrieval_timeline.nsys-rep
+        /home/mudit/PGC_COURSE_PROJECT_V2/gpu_retrieval/results_v2/profiles/retrieval_timeline.sqlite
+==PROF== Connected to process 2258 (/home/mudit/PGC_COURSE_PROJECT_V2/gpu_retrieval/bench_gpu)
+GPU: NVIDIA GeForce RTX 5060 Ti, 36 SMs, 17.1 GB, cc 12.0
+N=65536 D=128 Q=32 K=10 threads=8 | median wall-clock (ms), GPU event stages separate
+cpu_omp                  wall    38.659 | range 38.659..38.659 | H2D 0.000 pre 2.399 score 25.128 topk 0.000 D2H 0.000 | 1.00x | recall 1.00000000 valid yes
+==ERROR== ERR_NVGPUCTRPERM - The user does not have permission to access NVIDIA GPU Performance Counters on the target device 0. For instructions on enabling permissions and to get more information see https://developer.nvidia.com/ERR_NVGPUCTRPERM
+gpu_custom_topk          wall     7.034 | range 7.034..7.034 | H2D 3.073 pre 0.669 score 0.629 topk 0.394 D2H 0.101 | 5.50x | recall 1.00000000 valid yes
+==PROF== Disconnected from process 2258
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ PGC_ENCODER=tfidf python scripts/benchmark_documents.py --Q 6 --K 5 --reps 5
+{'mode': 'serial', 'encoder': 'tfidf', 'data': 'documents.jsonl', 'N': 28, 'D': 450, 'Q': 6, 'K': 5, 'encoding_ms': 0.5077, 'load_median_ms': 7.5199, 'cold_load_plus_query_ms': 7.5584, 'warm_query_ms': 0.0288, 'cold_min_ms': 4.6207, 'cold_max_ms': 15.6522, 'warm_min_ms': 0.0281, 'warm_max_ms': 0.0393, 'min_exact_id_recall': 1.0, 'valid': 1}
+{'mode': 'openmp', 'encoder': 'tfidf', 'data': 'documents.jsonl', 'N': 28, 'D': 450, 'Q': 6, 'K': 5, 'encoding_ms': 0.5077, 'load_median_ms': 6.8569, 'cold_load_plus_query_ms': 11.5314, 'warm_query_ms': 2.9065, 'cold_min_ms': 4.8397, 'cold_max_ms': 15.2662, 'warm_min_ms': 0.0218, 'warm_max_ms': 9.7051, 'min_exact_id_recall': 1.0, 'valid': 1}
+{'mode': 'custom', 'encoder': 'tfidf', 'data': 'documents.jsonl', 'N': 28, 'D': 450, 'Q': 6, 'K': 5, 'encoding_ms': 0.5077, 'load_median_ms': 249.3199, 'cold_load_plus_query_ms': 249.9695, 'warm_query_ms': 0.74, 'cold_min_ms': 167.4611, 'cold_max_ms': 601.6795, 'warm_min_ms': 0.6934, 'warm_max_ms': 0.9986, 'min_exact_id_recall': 1.0, 'valid': 1}
+{'mode': 'thrust', 'encoder': 'tfidf', 'data': 'documents.jsonl', 'N': 28, 'D': 450, 'Q': 6, 'K': 5, 'encoding_ms': 0.5077, 'load_median_ms': 312.1485, 'cold_load_plus_query_ms': 318.4391, 'warm_query_ms': 1.3407, 'cold_min_ms': 297.9262, 'cold_max_ms': 462.981, 'warm_min_ms': 1.1057, 'warm_max_ms': 1.5065, 'min_exact_id_recall': 1.0, 'valid': 1}
+{'mode': 'cublas', 'encoder': 'tfidf', 'data': 'documents.jsonl', 'N': 28, 'D': 450, 'Q': 6, 'K': 5, 'encoding_ms': 0.5077, 'load_median_ms': 344.2178, 'cold_load_plus_query_ms': 525.3845, 'warm_query_ms': 0.685, 'cold_min_ms': 381.985, 'cold_max_ms': 730.9416, 'warm_min_ms': 0.421, 'warm_max_ms': 1.0422, 'min_exact_id_recall': 1.0, 'valid': 1}
+Saved /home/mudit/PGC_COURSE_PROJECT_V2/gpu_retrieval/results_v2/real_documents.csv; recall is engine agreement with exhaustive vector search, not semantic relevance recall.
+(.venv) mudit@DESKTOP-7QJM2DJ:~/PGC_COURSE_PROJECT_V2/gpu_retrieval$ PGC_ENCODER=tfidf uvicorn app.server:app --host 127.0.0.1 --port 8000
+INFO:     Started server process [2660]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:49277 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49277 - "GET /api/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49277 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:64112 - "POST /api/benchmark HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64112 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54545 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "POST /api/benchmark HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51794 - "GET /analysis HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61786 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61786 - "GET /api/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61786 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49972 - "POST /api/benchmark HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62918 - "POST /api/benchmark HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65018 - "POST /api/benchmark HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59517 - "POST /api/benchmark HTTP/1.1" 422 Unprocessable Content
+INFO:     127.0.0.1:65226 - "POST /api/benchmark HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57846 - "POST /api/search HTTP/1.1" 200 OK

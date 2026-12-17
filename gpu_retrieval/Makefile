@@ -1,19 +1,27 @@
 CXX      ?= g++
 CXXFLAGS ?= -O3 -std=c++17 -fopenmp -march=native
 NVCC     ?= nvcc
-# Set to your GPU's compute capability (T4=75, A100=80, RTX30xx=86, RTX40xx=89)
 ARCH     ?= native
 NVFLAGS  ?= -O3 -std=c++17 -arch=$(ARCH) -Xcompiler -fopenmp -lineinfo
-
+CPU_SRC  = src/cpu_pipeline.cpp
+GPU_SRC  = src/gpu_pipeline.cu
+HEADERS  = $(wildcard src/*.h)
+.PHONY: all cpu gpu workers clean test
 all: cpu
-
-cpu: bench_cpu
-bench_cpu: src/main_cpu.cpp src/cpu_pipeline.cpp src/cpu_pipeline.h src/common.h
-	$(CXX) $(CXXFLAGS) src/main_cpu.cpp src/cpu_pipeline.cpp -o $@
-
-gpu: bench_gpu
-bench_gpu: src/main_gpu.cu src/gpu_pipeline.cu src/gpu_pipeline.h src/cpu_pipeline.cpp src/cpu_pipeline.h src/common.h
-	$(NVCC) $(NVFLAGS) src/main_gpu.cu src/gpu_pipeline.cu src/cpu_pipeline.cpp -o $@
-
+cpu: bench_cpu retrieval_cpu
+gpu: bench_gpu retrieval_gpu
+workers: retrieval_cpu retrieval_gpu
+bench_cpu: src/main_cpu.cpp $(CPU_SRC) $(HEADERS)
+	$(CXX) $(CXXFLAGS) src/main_cpu.cpp $(CPU_SRC) -o $@
+bench_gpu: src/main_gpu.cu $(GPU_SRC) $(CPU_SRC) $(HEADERS)
+	$(NVCC) $(NVFLAGS) src/main_gpu.cu $(GPU_SRC) $(CPU_SRC) -lcublas -o $@
+retrieval_cpu: src/retrieval_worker.cpp $(CPU_SRC) $(HEADERS)
+	$(CXX) $(CXXFLAGS) src/retrieval_worker.cpp $(CPU_SRC) -o $@
+retrieval_gpu: src/retrieval_worker.cpp $(GPU_SRC) $(CPU_SRC) $(HEADERS)
+	$(NVCC) $(NVFLAGS) -DUSE_CUDA src/retrieval_worker.cpp $(GPU_SRC) $(CPU_SRC) -lcublas -o $@
+test: cpu
+	$(CXX) $(CXXFLAGS) -Isrc tests/test_cpu.cpp $(CPU_SRC) -o /tmp/pgc_test_cpu
+	/tmp/pgc_test_cpu
+	python3 -m unittest discover -s tests -v
 clean:
-	rm -f bench_cpu bench_gpu
+	rm -f bench_cpu bench_gpu retrieval_cpu retrieval_gpu
