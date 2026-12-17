@@ -174,7 +174,7 @@ Resident custom CUDA query: 28 documents, D=450, K=5; zero corpus load, 0.604 ms
 ### Ranked Documents
 The five results have decreasing cosine scores 0.2011, 0.1154, 0.1099, 0.1077 and 0.0860; memory coalescing ranks first. The original capture includes a Windows Snipping Tool notification.
 
-![02_ranked_documents](docs/screenshots/v2/02_ranked_documents.webp)
+
 
 ### Aligned Benchmark
 N=65,536, D=128, Q=8, K=10, three repetitions, four threads: CPU 28.554 ms, custom cold 5.929 ms, custom warm 1.641 ms, cuBLAS warm 1.202 ms. All seven rows valid.
