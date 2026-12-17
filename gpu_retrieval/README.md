@@ -1,26 +1,9 @@
 # GPU Retrieval Pipeline with Parallel Preprocessing and Top-K Selection
 **Parallel & Distributed Computing · KLE Technological University, Hubballi**  
-**Team:** Mudit Nayak · Kartik · Manoj · Vinayak  
-**Final review evidence:** 17 December 2026 · Version 2
+**Team:** Mudit · Kartik · Manoj · Vinayak  
 
-![KLE Technological University](docs/figures/kle_logo.png)
 
-## Final review: CPU-only laptop demonstration
 
-The current review presentation is [GPU_Retrieval_Review_No_UI.pptx](presentation/GPU_Retrieval_Review_No_UI.pptx). It uses the native C++/CUDA architecture and terminal demonstration, not the web UI. Study with the [slide-by-slide Word guide](report/PGC_Slide_by_Slide_Understanding_Guide.docx) or [PDF guide](report/PGC_Slide_by_Slide_Understanding_Guide.pdf).
-
-On Linux or Ubuntu WSL, from this folder:
-
-```bash
-make clean
-make cpu
-python3 demo_ranked_cli.py
-./bench_cpu --N 65536 --D 128 --Q 8 --K 10 --threads 4 --reps 3
-```
-
-The ranking demo calls the native C++ worker with a small fixed-vector corpus, returning IDs 0, 2, 1 with scores 1.0, 0.8, 0.6 in both serial and OpenMP modes. No GPU, PyTorch, NumPy, virtual environment or web server is needed. Install GNU Make, a C++17 compiler with OpenMP support and Python 3 beforehand. The understanding guide includes macOS/Homebrew GCC instructions.
-
-For GPU evidence, present the actual desktop benchmark, original screenshots, CSVs and profiling results in the archive. If available, connect to the GPU desktop via SSH and run the native GPU executable there; do not present historical GPU results as a fresh laptop run. The original UI implementation, its screenshots and academic report remain available as project evidence.
 
 ## Project overview
 Given N corpus vectors of dimension D and Q query vectors, identify the K most similar corpus vectors for every query by exhaustive cosine similarity. The challenge is to parallelize normalization, dense scoring and selection and reduce unnecessary data movement while preserving retrieval validity.
